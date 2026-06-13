@@ -38,7 +38,6 @@ def validate(timesheet: pd.DataFrame, contracts: pd.DataFrame, billing: pd.DataF
             issues.append("MISSING_TIMESHEET: no timesheet record found for this employee/project")
         if pd.isna(row.get("Rate_per_Hour")):
             issues.append("MISSING_CONTRACT: no contract found for this project")
-            
         expected_amount = (
             row["Hours_Worked"] * row["Rate_per_Hour"]
             if pd.notna(row.get("Hours_Worked")) and pd.notna(row.get("Rate_per_Hour"))
@@ -76,7 +75,39 @@ def validate(timesheet: pd.DataFrame, contracts: pd.DataFrame, billing: pd.DataF
 
     return pd.DataFrame(results)
 
+
+def save_results(results: pd.DataFrame, output_dir: str = "../outputs") -> str:
+    out = Path(output_dir)
+    out.mkdir(exist_ok=True)
+    path = out / "validation_results.csv"
+    results.to_csv(path, index=False)
+    return str(path)
+
+
+def summary(results: pd.DataFrame) -> dict:
+    return {
+        "total_records": len(results),
+        "ok": int((results["Flag"] == "OK").sum()),
+        "errors": int((results["Flag"] == "ERROR").sum()),
+        "total_billed": float(results["Billed_Amount"].sum()),
+        "total_expected": float(results["Expected_Amount"].dropna().sum()),
+        "total_overbilled": float(results["Amount_Delta"].clip(lower=0).sum()),
+    }
+
+
 if __name__ == "__main__":
     timesheet, contracts, billing = load_data()
     results = validate(timesheet, contracts, billing)
-    print(results)
+    path = save_results(results)
+    s = summary(results)
+
+    print("\n=== VALIDATION SUMMARY ===")
+    print(f"Total records : {s['total_records']}")
+    print(f"OK            : {s['ok']}")
+    print(f"ERRORS        : {s['errors']}")
+    print(f"Total Billed  : ${s['total_billed']:,.2f}")
+    print(f"Expected      : ${s['total_expected']:,.2f}")
+    print(f"Overbilled    : ${s['total_overbilled']:,.2f}")
+    print(f"\nResults saved to: {path}")
+    print("\n=== DETAILED RESULTS ===")
+    print(results[["Employee_Name", "Project", "Flag", "Issues"]].to_string(index=False))
